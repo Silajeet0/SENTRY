@@ -16,7 +16,7 @@ from scrapers.api_scraper import APIScraper
 from extractors.llm_extractor import LLMExtractor, PaperInfo
 from evaluation.laya_classifier import classify_affiliation, combine_author_decisions
 from workflows.link_extractors.openreview_api_fetcher import fetch_openreview_papers
-from rag.pipeline_hook import enabled as rag_enabled, ingest as ingest_rag
+from rag.pipeline_hook import ingest as ingest_rag
 
 logging.basicConfig(
     level=logging.INFO,
@@ -137,9 +137,9 @@ def _build_openreview_llm_content(paper: dict) -> str:
 def process_openreview_paper(paper: dict, force_full: bool = False) -> PaperInfo:
     """Process one structured OpenReview paper.
 
-    Conference runs may skip a paper whose profile affiliations are all
-    ``NOT_INDIAN`` when RAG is disabled. Single-paper inspection passes
-    ``force_full=True`` so it always returns extracted metadata as well.
+    Conference runs skip a paper whose profile affiliations are all
+    ``NOT_INDIAN``. Single-paper inspection passes ``force_full=True`` so it
+    always returns extracted metadata as well.
     """
     try:
         decisions = [classify_affiliation(a["affiliation"]) for a in paper["authors"]]
@@ -152,7 +152,7 @@ def process_openreview_paper(paper: dict, force_full: bool = False) -> PaperInfo
             error=f"Laya affiliation classification failed: {exc}",
         )
 
-    if not force_full and not rag_enabled() and overall_label == "NOT_INDIAN":
+    if not force_full and overall_label == "NOT_INDIAN":
         return PaperInfo(
             paper_url=paper["paper_url"],
             raw_content_source="openreview_api",
@@ -267,7 +267,6 @@ def run_pipeline(
         log.info(f"[{i}/{resume_from + len(work_items)}] {url}")
 
         info = processor(item)
-        ingest_rag(info, conference, year)
         domain = urlparse(url).netloc
 
         if info.error:
@@ -302,6 +301,10 @@ def run_pipeline(
                 consecutive_block_signals[domain] = 0
         elif info.authors_with_indian_affiliations:
             consecutive_block_signals[domain] = 0
+            # RAG deliberately mirrors the Indian-only SENTRY corpus.  The
+            # Laya verdict is available here, so rejected papers never enter
+            # the graph or vector index.
+            ingest_rag(info, conference, year)
             result_dict = {
                 "paper_number": i,
                 "paper_url": info.paper_url,

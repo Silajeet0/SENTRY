@@ -773,10 +773,11 @@ export SENTRY_KG_PATH=data/rag/sentry.sqlite3
 export SENTRY_RAG_AUTO_INDEX=1
 ```
 
-Then use the existing conference entry points. Successful extractions enter the
-graph before the Indian-only output filter. When RAG is enabled, non-Indian
-scholarly papers are retained in the graph as well; this can increase extraction
-calls. Defaults leave RAG disabled.
+Then use the existing conference entry points. After Laya classifies each paper,
+only papers with at least one `INDIAN` author are ingested into the graph and
+vector index, matching `indian_papers_structured.json`. Defaults leave RAG
+disabled. Existing non-Indian records are not removed automatically; rebuild or
+resync the database if it was created with the earlier all-paper ingestion policy.
 Abstracts are now retained in `PaperInfo` and structured output for retrieval.
 Hook failures are logged without discarding extraction output. Reimport saved
 records and run `index` to retry. Previously checkpointed papers are not silently
