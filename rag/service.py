@@ -162,6 +162,12 @@ def query_knowledge(question, mode="hybrid", target="auto", filters=None, k=5, s
                 if mode == "graph":
                     mode = "hybrid"
                 adjustments.append(f"Topic {topic!r} is not a stored category; searched it semantically.")
+        if mode == "graph" and semantic_query:
+            mode = "hybrid"
+            adjustments.append("A semantic query requires semantic retrieval; changed graph mode to hybrid.")
+        if mode == "graph" and not filters and not RAGEngine(graph).link_entities(question):
+            mode = "hybrid"
+            adjustments.append("No graph entities or filters were identified; searched semantically.")
         engine = RAGEngine(graph, get_embedder() if mode != "graph" else None)
         with _MODEL_LOCK:
             hits = engine.search(query, mode=mode, filters=filters, k=k, min_similarity=min_similarity, entity_query=question)

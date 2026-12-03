@@ -38,6 +38,9 @@ do not carry the previous turn's topic into the new query. Set semantic_query
 only when the current user message explicitly asks for a topic (for example,
 "this author's reinforcement-learning papers"). The returned authors list
 contains the paper's observed coauthors.
+The service controls the similarity cutoff; do not supply min_similarity in chat
+tool calls. Similarity scores are not confidence probabilities. Graph mode cannot
+answer a semantic topic query; use hybrid or vector when supplying semantic_query.
 For India queries the default is author-specific prior SENTRY labels plus trusted
 KG evidence. These are observations, not nationality or current employment.
 Report which evidence supports affiliation; pending institution records are not
@@ -355,6 +358,11 @@ class Orchestrator:
                     args = json.loads(tc.function.arguments or "{}")
                 except json.JSONDecodeError:
                     args = {}
+                # Some local models serialize a no-argument call as {"": ""}.
+                # Remove only this empty placeholder; retain real invalid keys
+                # so tool validation still reports them.
+                if isinstance(args, dict) and args.get("") in (None, ""):
+                    args.pop("", None)
 
                 func = TOOL_FUNCTIONS.get(name)
                 if func is None:

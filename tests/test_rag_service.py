@@ -162,6 +162,68 @@ class RAGServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "topic"):
             query_knowledge("papers", filters={"topic": " "})
 
+    def test_graph_semantic_query_is_routed_to_hybrid(self):
+        result = query_knowledge("Who works on GNN in India?", mode="graph", semantic_query="GNN")
+        self.assertEqual(result["mode"], "hybrid")
+        self.assertEqual([a["name"] for a in result["authors"]], ["India Author"])
+        self.assertTrue(result["query_adjustments"])
+
+    def test_graph_without_entities_or_filters_uses_semantic_search(self):
+        result = query_knowledge("graph neural networks", mode="graph")
+        self.assertEqual(result["mode"], "hybrid")
+        self.assertEqual([p["paper_id"] for p in result["papers"]], [self.pid])
+
+    def test_chat_log_arguments_cannot_override_retrieval_policy(self):
+        from orchestrator.agent import Orchestrator
+        from orchestrator.tools import TOOL_SCHEMAS
+        schema = next(s["function"] for s in TOOL_SCHEMAS if s["function"]["name"] == "query_scholarly_knowledge")
+        self.assertNotIn("min_similarity", schema["parameters"]["properties"])
+        self.kg.ingest_paper({**self.paper, "paper_url": "https://example.org/nlp",
+                              "paper_title": "Natural language processing methods for document understanding",
+                              "abstract": "", "area_of_research": "NLP"})
+        RAGEngine(self.kg, HashEmbedder()).index()
+        for mode in ("vector", "graph"):
+            with self.subTest(mode=mode):
+                args = {"question": "List the authors working in the domain of NLP",
+                        "semantic_query": "natural language processing", "mode": mode,
+                        "filters": {}, "min_similarity": 0.7}
+                call = SimpleNamespace(id="rag-log", function=SimpleNamespace(
+                    name="query_scholarly_knowledge", arguments=json.dumps(args)))
+                messages = [SimpleNamespace(content=None, tool_calls=[call]),
+                            SimpleNamespace(content="India Author [P1]", tool_calls=None)]
+                agent = Orchestrator()
+                with patch.object(agent, "_client"), patch.object(agent, "_call_llm", side_effect=[
+                    SimpleNamespace(choices=[SimpleNamespace(message=m)]) for m in messages
+                ]):
+                    agent.chat(args["question"])
+                result = json.loads(next(m["content"] for m in agent.messages if m["role"] == "tool"))
+                self.assertEqual(result["min_similarity"], 0.25)
+                self.assertNotEqual(result["mode"], "graph")
+                self.assertTrue(result["authors"])
+                self.assertTrue(result["citations"])
+
+    def test_status_tool_ignores_empty_argument_placeholder(self):
+        from orchestrator.agent import Orchestrator
+        call = SimpleNamespace(id="status", function=SimpleNamespace(
+            name="get_knowledge_status", arguments='{"":""}'))
+        messages = [SimpleNamespace(content=None, tool_calls=[call]),
+                    SimpleNamespace(content="Knowledge status retrieved", tool_calls=None)]
+        agent = Orchestrator()
+        with patch.object(agent, "_client"), patch.object(agent, "_call_llm", side_effect=[
+            SimpleNamespace(choices=[SimpleNamespace(message=m)]) for m in messages
+        ]):
+            agent.chat("What is the knowledge base status?")
+        result = json.loads(next(m["content"] for m in agent.messages if m["role"] == "tool"))
+        self.assertEqual(result["nodes"]["PAPER"], 1)
+        self.assertNotIn("error", result)
+
+    def test_chat_empty_optional_semantic_query_uses_exact_author_lookup(self):
+        from orchestrator.tools import query_scholarly_knowledge
+        result = query_scholarly_knowledge("India Author papers", semantic_query="",
+                                          filters={"author_name": "India Author"})
+        self.assertEqual(result["mode"], "graph")
+        self.assertEqual([p["paper_id"] for p in result["papers"]], [self.pid])
+
     def test_semantic_query_preserves_original_named_entity_constraint(self):
         self.kg.ingest_paper({**self.paper,"conference":"TESTCONF"})
         self.kg.ingest_paper({**self.paper,"paper_url":"https://example.org/other","conference":"OTHERCONF"})

@@ -330,8 +330,18 @@ def verify_indian_affiliations(conference: str, year: str) -> dict:
 def query_scholarly_knowledge(question: str, mode: str = "hybrid", target: str = "auto",
                               filters: dict = None, k: int = 5, semantic_query: str = None,
                               min_similarity: float = 0.25) -> dict:
+    """Chat retrieval uses the service cutoff, not a model-invented confidence.
+
+    Accept the old argument for outstanding tool calls in conversation history.
+    Direct HTTP clients can still explicitly tune their similarity cutoff.
+    """
     from rag.service import query_knowledge
-    return query_knowledge(question, mode, target, filters, k, semantic_query, min_similarity)
+    if isinstance(semantic_query, str) and not semantic_query.strip():
+        semantic_query = None
+    result = query_knowledge(question, mode, target, filters, k, semantic_query)
+    if min_similarity != result["min_similarity"]:
+        result["query_adjustments"].append("Chat uses the service similarity cutoff; ignored model-supplied min_similarity.")
+    return result
 
 
 def get_knowledge_status() -> dict:
@@ -372,10 +382,9 @@ TOOL_SCHEMAS = [
                 "properties": {
                     "question": {"type": "string", "description": "The user's complete research question."},
                     "semantic_query": {"type": "string", "description": "Topic words for semantic search for the current user question, e.g. graph neural networks. Omit for author-only or other exact entity questions; do not reuse a previous turn's topic."},
-                    "mode": {"type": "string", "enum": ["vector", "graph", "hybrid"]},
+                    "mode": {"type": "string", "enum": ["vector", "graph", "hybrid"], "description": "Use hybrid or vector for topic searches. Graph is only for exact entities or stored categories without semantic_query."},
                     "target": {"type": "string", "enum": ["auto", "authors", "papers", "organizations"]},
                     "k": {"type": "integer", "minimum": 1, "maximum": 20},
-                    "min_similarity": {"type": "number", "minimum": 0, "maximum": 1},
                     "filters": {
                         "type": "object", "additionalProperties": False,
                         "properties": {

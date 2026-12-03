@@ -116,7 +116,12 @@ similarity cutoff and returned paper count for diagnosis.
 `min_similarity` defaults to 0.25 for vector/hybrid retrieval. It is an initial
 retrieval cutoff, not calibrated confidence or proof of topic expertise. Raise
 it for stricter matching or lower it to inspect candidates. Graph mode retrieves
-explicit relationships without a semantic score. Top-k results do not establish
+explicit relationships without a semantic score. Supplying `semantic_query` in
+graph mode switches the query service to hybrid retrieval. A graph query with
+neither identified entities nor filters also falls back to semantic retrieval.
+Chat tools use the service's default cutoff; the LLM cannot tune it. The direct
+HTTP API still accepts an explicit `min_similarity` for retrieval experiments.
+Top-k results do not establish
 exhaustive counts; use `rag.cli aggregate` for exact institutional paper counts.
 
 ## What “in India” means
