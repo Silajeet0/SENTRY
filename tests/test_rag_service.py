@@ -105,6 +105,63 @@ class RAGServiceTests(unittest.TestCase):
         result = query_knowledge("Who works on quantum fermentation in India?", min_similarity=1)
         self.assertEqual(result["papers"], [])
 
+    def test_topic_aliases_match_stored_labels_through_http(self):
+        from fastapi.testclient import TestClient
+        import orchestrator_api
+        for label, title in (("NLP", "Natural language processing"),
+                             ("Machine Learning", "Machine learning")):
+            self.kg.ingest_paper({**self.paper, "paper_url": f"https://example.org/{label}",
+                                  "paper_title": title, "abstract": title,
+                                  "area_of_research": label})
+        RAGEngine(self.kg, HashEmbedder()).index()
+        with patch.object(orchestrator_api, "_API_KEYS", set()):
+            client = TestClient(orchestrator_api.app)
+            for alias, label in (("Natural Language Processing", "NLP"), ("ML", "Machine Learning")):
+                with self.subTest(alias=alias):
+                    response = client.post('/v1/rag/query', json={
+                        "question": f"Which authors from India work on {alias}?",
+                        "semantic_query": alias, "filters": {"topic": alias},
+                    })
+                    self.assertEqual(response.status_code, 200, response.text)
+                    result = response.json()
+                    self.assertEqual(result["filters"]["topic"], label)
+                    self.assertEqual(len(result["papers"]), 1)
+                    self.assertEqual([a["name"] for a in result["authors"]], ["India Author"])
+
+    def test_missing_rl_category_uses_semantics_and_preserves_constraints(self):
+        self.kg.ingest_paper({**self.paper, "paper_url": "https://example.org/rl",
+                              "paper_title": "Reinforcement learning", "abstract": "Reinforcement learning",
+                              "area_of_research": "Machine Learning", "year": 2026})
+        self.kg.ingest_paper({**self.paper, "paper_url": "https://example.org/old-rl",
+                              "paper_title": "Reinforcement learning", "abstract": "Reinforcement learning",
+                              "area_of_research": "Machine Learning", "year": 2025})
+        RAGEngine(self.kg, HashEmbedder()).index()
+        for topic in ("RL", "Reinforcement Learning"):
+            with self.subTest(topic=topic):
+                result = query_knowledge("Which authors from India work on RL?", mode="graph",
+                                         filters={"topic": topic, "year": 2026})
+                self.assertEqual(result["mode"], "hybrid")
+                self.assertNotIn("topic", result["filters"])
+                self.assertEqual(result["filters"]["country"], "India")
+                self.assertEqual([p["title"] for p in result["papers"]], ["Reinforcement learning"])
+                self.assertEqual([a["name"] for a in result["authors"]], ["India Author"])
+                self.assertTrue(result["query_adjustments"])
+
+    def test_ml_and_nlp_abbreviations_expand_without_topic_filters(self):
+        for acronym, expanded in (("ML", "machine learning"), ("NLP", "natural language processing")):
+            result = query_knowledge(f"Authors working on {acronym}", semantic_query=acronym)
+            self.assertEqual(result["semantic_query"], expanded)
+            self.assertEqual(result["filters"], {})
+
+    def test_unknown_topic_keeps_explicit_semantic_query(self):
+        result = query_knowledge("RL papers in India", semantic_query="policy optimization",
+                                 filters={"topic": "RL"})
+        self.assertEqual(result["semantic_query"], "policy optimization reinforcement learning")
+
+    def test_empty_topic_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "topic"):
+            query_knowledge("papers", filters={"topic": " "})
+
     def test_semantic_query_preserves_original_named_entity_constraint(self):
         self.kg.ingest_paper({**self.paper,"conference":"TESTCONF"})
         self.kg.ingest_paper({**self.paper,"paper_url":"https://example.org/other","conference":"OTHERCONF"})

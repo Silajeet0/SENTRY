@@ -99,9 +99,19 @@ Responses include an extractive answer, supporting papers/citations/URLs, matchi
 authors and raw affiliations, applied filters, KG version and similarity scores.
 `k` limits papers (1–20), not authors. `semantic_query` focuses topic retrieval;
 named entities in the full question remain constraints in graph/hybrid modes.
-GNN/GNNs expands to graph neural networks. Direct HTTP inference covers common
+ML, NLP, RL, GNN/GNNs and NN/NNs expand to their full topic names. Direct HTTP inference covers common
 India phrasing and author intent; supply year/conference/state filters explicitly.
 Chat's LLM can construct these filters from a natural-language question.
+
+Prefer `semantic_query` for domain questions. `filters.topic` selects a stored
+research-area category; aliases such as `Natural Language Processing`/`NLP` and
+`ML`/`Machine Learning` match equivalently. In the query service, a topic filter
+with no equivalent stored category (for example, reinforcement learning in a
+corpus tagged only Machine Learning) becomes a semantic query instead. Graph mode
+then switches to hybrid; other filters remain in force. Responses explain this
+in `query_adjustments`. The lower-level engine and CLI retain exact category
+filtering, with aliases accepted. API logs record the effective query, filters,
+similarity cutoff and returned paper count for diagnosis.
 
 `min_similarity` defaults to 0.25 for vector/hybrid retrieval. It is an initial
 retrieval cutoff, not calibrated confidence or proof of topic expertise. Raise

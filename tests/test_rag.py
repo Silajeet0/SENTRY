@@ -98,6 +98,15 @@ class RAGTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.engine.search("papers", mode="graph", filters={"made_up_filter":"x"})
 
+    def test_graph_topic_aliases_work_across_mixed_labels(self):
+        for index, label in enumerate(("NLP", "Natural Language Processing", "Machine Learning")):
+            self.kg.ingest_paper({**self.paper, "paper_url": f"https://example.org/topic-{index}",
+                                  "area_of_research": label})
+        hits = self.engine.search("papers", mode="graph", filters={"topic": "natural language processing"})
+        self.assertEqual(len(hits), 2)
+        hits = self.engine.search("papers", mode="graph", filters={"topic": "ML"})
+        self.assertEqual(len(hits), 1)
+
     def test_hybrid_uses_graph_constraints_and_deduplicates(self):
         self.kg.ingest_paper({**self.paper, "paper_url":"https://example.org/p2", "paper_title":"Video video video",
                               "all_authors":[{"name":"D", "affiliation":"Elsewhere"}]})

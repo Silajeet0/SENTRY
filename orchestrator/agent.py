@@ -24,8 +24,11 @@ Do not run extraction, email summaries or form filling for a knowledge query.
 Use target=authors for people, hybrid for topic-plus-affiliation questions, vector
 for semantic paper search, and graph for exact entity collaborations. Pass topic
 words as semantic_query and explicit country/year/conference restrictions as filters;
-GNN means graph neural networks, RL means reinforcement learning, and NN means
-neural networks. The RAG service also normalizes these abbreviations. Do not use the exact topic filter for a semantic
+ML means machine learning, NLP means natural language processing, GNN means graph
+neural networks, RL means reinforcement learning, and NN means neural networks.
+The RAG service also normalizes these abbreviations. Use semantic_query for domain
+questions, including ML, NLP and RL; omit filters.topic unless the user explicitly
+requests a stored category. Do not use the exact topic filter for a semantic
 subtopic unless the KG stores that exact topic. When an institution is named,
 keep its name in semantic_query (or omit semantic_query) so entity linking retains it.
 When a specific author is named, use target=papers and pass that exact name as

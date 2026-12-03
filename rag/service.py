@@ -1,5 +1,6 @@
 """Shared RAG service for SENTRY chat tools and authenticated HTTP endpoints."""
 import json
+import logging
 import os
 import re
 from functools import lru_cache
@@ -10,9 +11,11 @@ from kg import KnowledgeGraph
 from kg.store import normalize
 from .cli import make_embedder
 from .engine import RAGEngine
+from .topics import canonical_topic, expand_topics
 
 ROOT = Path(__file__).resolve().parents[1]
 _MODEL_LOCK = RLock()
+log = logging.getLogger(__name__)
 
 
 def database_path():
@@ -134,15 +137,37 @@ def query_knowledge(question, mode="hybrid", target="auto", filters=None, k=5, s
     author_only_lookup = bool(filters.get("author_name")) and not semantic_query
     if author_only_lookup and mode == "hybrid":
         mode = "graph"
-    query = semantic_query or question
-    query = re.sub(r"\bGNNs?\b", "graph neural networks", query, flags=re.I)
-    query = re.sub(r"\bRL\b", "reinforcement learning", query, flags=re.I)
-    query = re.sub(r"\bNNs?\b", "neural networks", query, flags=re.I)
+    query = expand_topics(semantic_query or question)
     graph = _open_graph()
     try:
+        adjustments = []
+        if "topic" in filters:
+            topic = filters["topic"]
+            if not isinstance(topic, str) or not topic.strip():
+                raise ValueError("topic must be a nonempty string")
+            # Labels come from extraction and may be acronyms. Resolve aliases
+            # against the actual corpus, never invent an exact category for a
+            # subtopic such as RL when papers are only tagged Machine Learning.
+            labels = sorted({p["research_area"] for p in graph.nodes("PAPER") if p.get("research_area")})
+            matches = [label for label in labels if canonical_topic(label) == canonical_topic(topic)]
+            if matches:
+                filters["topic"] = matches[0]
+            else:
+                del filters["topic"]
+                expanded = expand_topics(topic)
+                if not semantic_query:
+                    query = expanded
+                elif canonical_topic(expanded) != canonical_topic(query):
+                    query = f"{query} {expanded}"
+                if mode == "graph":
+                    mode = "hybrid"
+                adjustments.append(f"Topic {topic!r} is not a stored category; searched it semantically.")
         engine = RAGEngine(graph, get_embedder() if mode != "graph" else None)
         with _MODEL_LOCK:
             hits = engine.search(query, mode=mode, filters=filters, k=k, min_similarity=min_similarity, entity_query=question)
+        log.info("RAG retrieval: %s", json.dumps({"question": question, "semantic_query": query,
+                 "mode": mode, "filters": filters, "min_similarity": min_similarity,
+                 "returned_papers": len(hits), "adjustments": adjustments}))
         papers, authors, citations, organizations = [], [], {}, {}
         for hit in hits:
             evidence = hit["evidence"]
@@ -172,6 +197,7 @@ def query_knowledge(question, mode="hybrid", target="auto", filters=None, k=5, s
                 "answer":"\n".join(lines) if lines else "No matching evidence found in the indexed corpus under these filters.",
                 "papers":papers, "authors":returned_authors, "authors_truncated":len(authors)>len(returned_authors),
                 "organizations":list(organizations.values()), "citations":citations,
+                "query_adjustments": adjustments,
                 "limitations":["Top-k related papers, not an exhaustive roster or proof of a current job or nationality.",
                     "Pipeline India labels are observations and can be wrong; use india_evidence=trusted for KG-confirmed institutions.",
                     "Same-name author occurrences are not merged without ORCID. Papers without abstracts are searched by title."]}

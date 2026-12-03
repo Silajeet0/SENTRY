@@ -4,6 +4,7 @@ import math
 import re
 from collections import Counter
 from kg.store import normalize
+from .topics import canonical_topic
 
 
 class RAGEngine:
@@ -53,7 +54,7 @@ class RAGEngine:
             return False
         if "year_max" in filters and (year is None or year > int(filters["year_max"])):
             return False
-        if "topic" in filters and normalize(filters["topic"]) != normalize(paper["research_area"]):
+        if "topic" in filters and canonical_topic(filters["topic"]) != canonical_topic(paper["research_area"]):
             return False
         if "author_id" in filters and not any(n["id"] == filters["author_id"] for n in evidence["nodes"]):
             return False
